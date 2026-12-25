@@ -18,7 +18,7 @@ The demo is offline and synthetic. It shows a naive 0.80 threshold, and even a s
 
 ## Use your own tickets
 
-Copy `.env.example` to `.env` and fill in your endpoints. Then:
+Copy `.env.example` to `.env` and fill in your endpoints, or start from `.env.openrouter.example`, a suggested OpenRouter setup. Then:
 
 **1. Predict.** Take a random sample of past tickets that people have already resolved, as JSONL or CSV:
 
@@ -65,7 +65,7 @@ with CascadeRouter(RouterConfig.from_env(), policy, labels) as router:
 
 `tier` is `tier1`, `tier2` or `human`. The router escalates whenever it is unsure: low confidence, a slice that was never calibrated, malformed output, or an HTTP error. If Tier 2 fails, the ticket goes to a human. It does not retry requests.
 
-`predict` stamps its output with a fingerprint of the Tier-1 model name, prompt, labels and confidence source. The router refuses a policy whose fingerprint differs, because its thresholds would no longer be valid. It cannot see a provider changing the model behind the same name.
+`predict` stamps its output with a fingerprint of the Tier-1 model name, extra request fields, prompt, labels and confidence source. The router refuses a policy whose fingerprint differs, because its thresholds would no longer be valid. It cannot see a provider changing the model behind the same name.
 
 **Already have predictions?** Skip step 1 and give `calibrate` a file that also has `predicted_label` and `confidence` (0 to 1). There is no fingerprint then, so make sure they came from the prompt you deploy, and pass `--tier1-model` to have at least the model name checked.
 

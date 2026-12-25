@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Literal
 
 import httpx
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, JsonValue, SecretStr
 
 from .schemas import ThresholdPolicy
 
@@ -55,6 +55,8 @@ class ModelConfig(BaseModel):
     model: str
     base_url: str = ""
     api_key: SecretStr = SecretStr("")
+    # Extra request fields, such as provider routing or a reasoning switch.
+    extra_body: dict[str, JsonValue] = Field(default_factory=dict)
 
 
 class RouterConfig(BaseModel):
@@ -77,9 +79,16 @@ class RouterConfig(BaseModel):
                 raise ValueError(f"{prefix}_MODEL is not set")
             if not base_url and model != HUMAN_REVIEW:
                 raise ValueError(f"{prefix}_BASE_URL is not set")
+            try:
+                extra = json.loads(env.get(f"{prefix}_EXTRA_BODY") or "{}")
+            except json.JSONDecodeError:
+                extra = None
+            if not isinstance(extra, dict):
+                raise ValueError(f"{prefix}_EXTRA_BODY must be a JSON object")
             return ModelConfig(
                 model=model, base_url=base_url,
                 api_key=SecretStr(env.get(f"{prefix}_API_KEY", "")),
+                extra_body=extra,
             )
 
         return cls(
@@ -133,7 +142,10 @@ class Classifier:
         """Changes whenever a calibrated threshold would stop being valid."""
         source = self.config.confidence_source
         mode = "logprob" if source == "logprob" else "label+confidence"
-        setup = json.dumps([self.config.tier1.model, source, self._system_prompt(mode)])
+        tier1 = self.config.tier1
+        setup = json.dumps(
+            [tier1.model, tier1.extra_body, source, self._system_prompt(mode)], sort_keys=True
+        )
         return hashlib.sha256(setup.encode()).hexdigest()[:16]
 
     def ask_tier1(self, text: str) -> tuple[str, float]:
@@ -152,6 +164,7 @@ class Classifier:
         mode: Literal["label", "label+confidence", "logprob"],
     ) -> dict:
         body: dict = {
+            **tier.extra_body,
             "model": tier.model,
             "messages": [
                 {"role": "system", "content": self._system_prompt(mode)},

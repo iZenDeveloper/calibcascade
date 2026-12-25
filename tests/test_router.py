@@ -1,12 +1,14 @@
 import json
 import logging
 import math
+import os
+from pathlib import Path
 
 import httpx
 import pytest
 
 from calibcascade.router import (
-    HUMAN_REVIEW, CascadeRouter, ModelConfig, Reason, RouterConfig,
+    HUMAN_REVIEW, CascadeRouter, Classifier, ModelConfig, Reason, RouterConfig,
 )
 from calibcascade.schemas import Selection, SliceThreshold, ThresholdPolicy
 
@@ -159,6 +161,35 @@ def test_request_format():
     assert "authorization" not in two.headers  # no key configured for Tier 2
     assert body["messages"][1] == {"role": "user", "content": "Hoàn tiền giúp tôi"}
     assert "Refund" in body["messages"][0]["content"]
+
+
+def test_extra_body_is_sent_but_cannot_replace_the_prompt():
+    server = FakeServer(answer(confidence=0.9))
+    r = router(server)
+    r.config.tier1.extra_body = {"reasoning": {"enabled": False}, "messages": []}
+    r.route("x", "en")
+    body = server.requests[0][1]
+    assert body["reasoning"] == {"enabled": False} and len(body["messages"]) == 2
+
+
+def test_extra_body_changes_the_fingerprint():
+    def fingerprint(extra):
+        tier1 = ModelConfig(model="t1", extra_body=extra)
+        config = RouterConfig(tier1=tier1, tier2=ModelConfig(model=HUMAN_REVIEW))
+        return Classifier(config, LABELS).fingerprint
+
+    assert fingerprint({"a": 1, "b": 2}) == fingerprint({"b": 2, "a": 1}) != fingerprint({})
+
+
+def test_suggested_openrouter_settings_load(monkeypatch):
+    for name in [n for n in os.environ if n.startswith(("TIER1_", "TIER2_"))]:
+        monkeypatch.delenv(name)
+    config = RouterConfig.from_env(Path(__file__).parents[1] / ".env.openrouter.example")
+    assert config.confidence_source == "logprob" and config.tier2.model == HUMAN_REVIEW
+    assert config.tier1.extra_body["reasoning"] == {"enabled": False}
+    monkeypatch.setenv("TIER1_EXTRA_BODY", "[1]")
+    with pytest.raises(ValueError, match="TIER1_EXTRA_BODY"):
+        RouterConfig.from_env(Path(__file__).parents[1] / ".env.openrouter.example")
 
 
 def test_escalation_is_logged_without_ticket_text(caplog):
