@@ -120,3 +120,7 @@ src/batch.py       predict and route files
 ```
 
 The source folder is `src/`, and it is imported as `calibcascade`.
+
+## License
+
+[MIT](LICENSE)
